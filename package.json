@@ -17,7 +17,7 @@
 	"devDependencies": {
 		"@companion-module/tools": "^3.1.0",
 		"eslint": "^9.31.0",
-		"prettier": "^3.3.3"
+		"prettier": "^3.8.1"
 	},
 	"prettier": "@companion-module/tools/.prettierrc.json",
 	"packageManager": "yarn@4.13.0"
