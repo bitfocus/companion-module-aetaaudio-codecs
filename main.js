@@ -11,17 +11,18 @@ class AETAModule extends InstanceBase {
 	constructor(internal) {
 		super(internal)
 		this.config = {}
-		this.socket = null // Changed from undefined to null for clearer initialization
+		this.socket = null
 		this.udpSocket = null
-		this.dataBuffer = '' // Added missing buffer initialization
+		this.dataBuffer = ''
 		this.pollingInterval = null
-		this.vuMeterInterval = null // Added explicit vuMeter interval tracking
+		this.vuMeterInterval = null
 		this.reconnectTimer = null
 		this.audioLevels = { input: -60, output: -60 }
 		this.commandQueue = []
+		this.activeCommand = null
 		this.isProcessingCommands = false
 		this.reconnectInterval = 5000
-		this.isInitialized = false // Add initialization tracking
+		this.isInitialized = false
 		this.feedbackState = {
 			ringing: false,
 			calling: false,
@@ -30,7 +31,7 @@ class AETAModule extends InstanceBase {
 			codecConnected: false,
 		}
 		this.refreshDataTimeout = null
-		this.refreshDataDelay = 1000 // 1 second delay between refresh calls
+		this.refreshDataDelay = 500
 	}
 
 	initModule() {
@@ -369,6 +370,7 @@ class AETAModule extends InstanceBase {
 				this.log('info', 'Connection closed')
 				this.updateStatus(InstanceStatus.Disconnected)
 				this.stopPolling()
+				this.clearCommandQueue('Socket closed')
 				this.feedbackState.codecConnected = false
 				variables.initVariables.call(this)
 			})
@@ -379,34 +381,13 @@ class AETAModule extends InstanceBase {
 	}
 
 	initializeCodec() {
-		// No longer used: replaced by async init flow
-		this.log('info', 'initializeCodec() is now handled by async init()')
-	}
-
-	sendRawCommand(command) {
-		if (!command) {
-			this.log('debug', 'Attempted to send empty command')
-			return
-		}
-
-		if (!this.socket?.isConnected) {
-			this.log('warn', 'Cannot send command - socket not connected')
-			return
-		}
-
-		// Send command exactly as provided with no modifications
-		this.socket.sendAsync(command).catch((error) => {
-			this.log('error', `Failed to send command "${command}": ${error.message}`)
-			if (error?.message?.includes('not connected')) {
-				this.feedbackState.codecConnected = false
-				this.updateStatus(InstanceStatus.ConnectionFailure)
-			}
-		})
+		this.log('info', 'initializeCodec() is handled by async init()')
 	}
 
 	async cleanup() {
 		// Stop any ongoing processes first
 		this.stopPolling()
+		this.clearCommandQueue('Module cleanup')
 
 		if (this.reconnectTimer) {
 			clearTimeout(this.reconnectTimer)
@@ -526,68 +507,98 @@ class AETAModule extends InstanceBase {
 		}
 	}
 
+	sendCommand(command) {
+		return new Promise((resolve, reject) => {
+			if (!this.socket?.isConnected || this.socket.destroyed) {
+				return reject(new Error('Socket not connected'))
+			}
+
+			const cleanCmd = String(command || '').trim()
+			if (!cleanCmd) return resolve('OK')
+
+			// Send raw command without appending \r (as requested to prevent hardware failures)
+			this.commandQueue.push({
+				rawCommand: cleanCmd,
+				command: cleanCmd,
+				resolve,
+				reject,
+			})
+
+			this.processCommandQueue()
+		})
+	}
+
 	queueCommand(command) {
 		if (!command) return
 
-		// Smart Deduplication:
-		// If the command is a status/config query (AT&V..., AT#SUP),
-		// and it's already in the queue, don't add it again.
-		// This prevents queue flooding during slow connections or rapid refreshes.
-		const isQuery = command.startsWith('AT&V') || command.startsWith('AT#SUP') || command.startsWith('AT#VISU')
+		const cleanCmd = String(command || '').trim()
+		if (!cleanCmd) return
 
-		if (isQuery && this.commandQueue.includes(command)) {
-			// Command already queued, skipping duplicate
+		// Smart Deduplication for status queries
+		const isQuery = cleanCmd.startsWith('AT&V') || cleanCmd.startsWith('AT#SUP') || cleanCmd.startsWith('AT#VISU')
+		if (
+			isQuery &&
+			(this.commandQueue.some((item) => item.rawCommand === cleanCmd) || this.activeCommand?.rawCommand === cleanCmd)
+		) {
 			return
 		}
 
-		// Keep command as-is without stripping CR/LF
-		this.commandQueue.push(command)
-		this.processCommandQueue()
+		this.sendCommand(cleanCmd).catch((err) => {
+			this.log('debug', `Queued command error (${cleanCmd}): ${err.message}`)
+		})
 	}
 
 	async processCommandQueue() {
-		if (this.isProcessingCommands || !this.socket || this.socket.destroyed || !this.socket?.isConnected) {
+		if (this.isProcessingCommands || this.activeCommand || this.commandQueue.length === 0) {
+			return
+		}
+
+		if (!this.socket?.isConnected || this.socket.destroyed) {
+			this.clearCommandQueue('Socket not connected')
 			return
 		}
 
 		this.isProcessingCommands = true
-		while (this.commandQueue.length > 0) {
-			const command = this.commandQueue.shift()
-			if (!command) continue
+		this.activeCommand = this.commandQueue.shift()
+		const current = this.activeCommand
 
-			try {
-				this.log('debug', `Sending command: "${command}"`)
-				await this.sendCommand(command)
-				await new Promise((resolve) => setTimeout(resolve, 100)) // 100ms delay between commands
-			} catch (error) {
-				this.log('error', `Failed to send command "${command}": ${error.message}`)
+		// Safety timeout: 1500ms if no response received (prevents queue lockup)
+		current.timer = setTimeout(() => {
+			if (this.activeCommand === current) {
+				this.log('warn', `Timeout waiting for response to "${current.rawCommand}"`)
+				current.resolve('TIMEOUT')
+				this.activeCommand = null
+				this.isProcessingCommands = false
+				this.processCommandQueue()
 			}
+		}, 1500)
+
+		try {
+			this.log('debug', `Sending command: "${current.rawCommand}"`)
+			await this.socket.sendAsync(current.command)
+		} catch (error) {
+			this.log('error', `Failed to send command "${current.rawCommand}": ${error.message}`)
+			if (current.timer) clearTimeout(current.timer)
+			current.reject(error)
+			this.activeCommand = null
+			this.isProcessingCommands = false
+			this.processCommandQueue()
 		}
-		this.isProcessingCommands = false
 	}
 
-	sendCommand(command) {
-		return new Promise((resolve, reject) => {
-			if (!this.socket?.isConnected) {
-				return reject(new Error('Socket not connected'))
-			}
-
-			this.socket
-				.sendAsync(command)
-				.then((success) => {
-					if (success) {
-						resolve()
-					} else {
-						const errorMsg = 'Socket data could not be sent'
-						this.log('error', `Send error: ${errorMsg}`)
-						reject(new Error(errorMsg))
-					}
-				})
-				.catch((error) => {
-					this.log('error', `Send error: ${error.message}`)
-					reject(error)
-				})
-		})
+	clearCommandQueue(reason = 'Queue cleared') {
+		if (this.activeCommand?.timer) {
+			clearTimeout(this.activeCommand.timer)
+		}
+		if (this.activeCommand) {
+			this.activeCommand.reject(new Error(reason))
+			this.activeCommand = null
+		}
+		while (this.commandQueue.length > 0) {
+			const cmd = this.commandQueue.shift()
+			cmd?.reject?.(new Error(reason))
+		}
+		this.isProcessingCommands = false
 	}
 
 	reconnect() {
@@ -607,7 +618,7 @@ class AETAModule extends InstanceBase {
 
 		this.reconnectTimer = setTimeout(() => {
 			this.log('info', `Attempting to reconnect to ${this.config.ip}:${this.config.port}...`)
-			this.initTCP() // Changed from connect() to initTCP()
+			this.initTCP()
 		}, this.reconnectInterval)
 	}
 
@@ -625,42 +636,49 @@ class AETAModule extends InstanceBase {
 	refreshData() {
 		if (this.socket?.isConnected && !this.socket.destroyed) {
 			this.log('info', 'Refreshing codec data')
-			// Send all AT&V commands to get complete configuration
-			this.queueCommand('AT&V') // Basic configuration
-			this.queueCommand('AT#SUP') // Get current status including N1
-			this.queueCommand('AT&V0') // Last connected numbers
-			this.queueCommand('AT&V1') // Line configuration
-			this.queueCommand('AT&V2') // ISDN configuration
-			this.queueCommand('AT&V3') // Audio configuration
-			this.queueCommand('AT&V4') // X24/V11 configuration
-			this.queueCommand('AT&V5') // Mobile configuration
-			this.queueCommand('AT&V6') // VoIP/IP configuration
-			this.queueCommand('AT&V7') // External devices configuration
-			this.queueCommand('AT&V8') // Auxiliary functions configuration
-			this.queueCommand('AT&V9') // Network configuration
-			this.queueCommand('AT&V11') // Event activation state
+			// Send core AT&V commands
+			this.queueCommand('AT#SUP') // Current status, alarms, and calls
+			this.queueCommand('AT&V0') // Network interface and numbers
+			this.queueCommand('AT&V1') // Line and audio configuration
+			this.queueCommand('AT&V2') // Auxiliary / GPIO functions
+			this.queueCommand('AT&V9') // Network / IP Quality
+			this.queueCommand('AT&V21') // Mobile network status
 		} else {
 			this.log('warn', 'Cannot refresh data - codec not connected')
 		}
 	}
 
 	parseResponse(response) {
+		// Handle command acknowledgment and resolve active Promise in queue (PROT-02)
+		if (response === 'OK' || response.startsWith('ERROR') || response === 'NOPASSWD') {
+			if (this.activeCommand) {
+				if (this.activeCommand.timer) {
+					clearTimeout(this.activeCommand.timer)
+				}
+				if (response.startsWith('ERROR')) {
+					this.activeCommand.reject(new Error(response))
+				} else {
+					this.activeCommand.resolve(response)
+				}
+				this.activeCommand = null
+				this.isProcessingCommands = false
+				setImmediate(() => this.processCommandQueue())
+			}
+		}
+
 		// First handle connection verification
 		if (!this.feedbackState.codecConnected && (response.includes('SCOOP') || response === 'OK')) {
 			this.log('info', 'Codec responded - connection verified')
 			this.feedbackState.codecConnected = true
 			this.updateStatus(InstanceStatus.Ok)
-
-			// Initialize the codec
-			this.initializeCodec()
 			return
 		}
 
-		// Check for AT#SUP response with N1= key
+		// Check for AT#SUP response with N1= key (PROT-04: support alphanumeric / SIP URIs)
 		if (response.includes('N1=')) {
-			const match = response.match(/N1=(\d+)/)
+			const match = response.match(/N1=([^,]+)/)
 			if (match) {
-				const number = match[1]
+				const number = match[1].trim()
 				this.setVariableValues({ lastConnectedNumber: number })
 			}
 			return
@@ -669,7 +687,6 @@ class AETAModule extends InstanceBase {
 		// Rest of the parsing logic
 		if (response === 'OK') {
 			this.setVariableValues({ connectionStatus: 'Connected' })
-			// Update connection state since we got a valid OK response
 			if (!this.feedbackState.codecConnected) {
 				this.log('info', 'Setting codec as connected due to OK response')
 				this.feedbackState.codecConnected = true
@@ -678,37 +695,43 @@ class AETAModule extends InstanceBase {
 		} else if (response.startsWith('ERROR')) {
 			this.log('warn', `Error response received: "${response}"`)
 			const errorCode = response.match(/\d+/)?.[0]
-			// AARC protocol error codes
-			switch (errorCode) {
-				case '0':
-					this.log('warn', 'Command not recognized')
-					break
-				case '3':
-					this.log('warn', 'Command not allowed in current state')
-					break
-				case '4':
-					this.log('warn', 'Parameter value out of range')
-					break
-				case '5':
-					this.log('warn', 'Invalid parameter')
-					break
-				case '7':
-					this.log('warn', 'System busy')
-					break
-				case '8':
-					this.log('warn', 'Command not allowed (system locked)')
-					break
-				case '51':
-				case '53':
-					this.log('warn', 'Authentication failed - check password')
-					this.queueCommand(`AT#PWD=${this.config.password || ''}`)
-					break
-				default:
-					this.log('warn', `Unknown error code: ${errorCode}`)
+			const aarcErrors = {
+				1: '"=" sign missing',
+				2: 'Too long ISDN number',
+				3: 'Too long ISDN sub-address',
+				4: 'Parameter out of boundaries',
+				7: 'Unknown command',
+				10: 'Unavailable loop',
+				20: 'Command applicable to unavailable second codec',
+				21: 'Invalid because codec is busy',
+				22: 'Dial number(s) missing for a call',
+				23: 'Invalid because codec is idle',
+				24: 'Wrong codec number',
+				25: 'Inconsistent selection (type 1)',
+				26: 'Inconsistent selection (type 2)',
+				27: 'Inconsistent selection (type 3)',
+				30: 'Codec 2 unavailable',
+				31: 'Incorrect bit rate / B channel number',
+				40: 'Back on line requested for disconnected equipment',
+				50: 'Command not available in remote maintenance',
+				51: 'Missing password (session not opened)',
+				52: 'Codec initialization in progress',
+				53: 'Invalid password',
+				60: 'Single/dual communication switching not allowed in remote operation',
+				70: 'No incoming call on this codec',
 			}
+
+			const errorDesc = aarcErrors[errorCode] || `Error ${errorCode || 'unknown'}`
+			this.log('warn', `AARC Error ${errorCode}: ${errorDesc}`)
+
+			if (errorCode === '51' || errorCode === '53') {
+				this.log('warn', 'Authentication required - sending password')
+				this.queueCommand(`AT#PWD=${this.config.password || ''}`)
+			}
+
 			this.setVariableValues({
 				connectionStatus: 'Error',
-				lastError: `Error ${errorCode || 'unknown'}`,
+				lastError: errorDesc,
 			})
 			this.feedbackState.codecConnected = false
 		} else if (response === '$RINGING_1') {
@@ -724,23 +747,11 @@ class AETAModule extends InstanceBase {
 		} else if (response === '$RELEASED_1') {
 			this.log('info', 'Released event received')
 			this.updateCallState({ released: true, codecConnected: false })
-		} else if (response.startsWith('#VU=')) {
-			// Parse VU meter response (#VU=input,output)
-			const [input, output] = response.substring(4).split(',').map(Number)
-			this.audioLevels = {
-				input: input || -60,
-				output: output || -60,
-			}
-			this.setVariableValues({
-				audioLevel: `In: ${input}dB Out: ${output}dB`,
-			})
-			this.checkFeedbacks('vuMeter')
 		} else if (response.startsWith('COD1:S=')) {
 			const status = response.split('=')[1]
 			this.setVariableValues({ codecStatus: status })
 
 			// Status 11 indicates established connection
-			// This provides redundancy if we missed the $ESTABLISHED event
 			const isConnected = status === '11'
 			this.feedbackState.codecConnected = isConnected
 
@@ -750,14 +761,12 @@ class AETAModule extends InstanceBase {
 					this.updateCallState({ established: true, codecConnected: true })
 				}
 			} else {
-				// If we are not connected (and not ringing/calling), ensure established is false
-				// We don't force released=true here to avoid overriding transient states if polling is fast
 				if (this.feedbackState.established) {
 					this.log('info', 'Detected call release via COD1 status')
 					this.updateCallState({ released: true, codecConnected: false })
 				}
 			}
-		} else if (response.startsWith('ENT:APPEL1=')) {
+		} else if (response.startsWith('ENT:APPEL1=') || response.startsWith('ENT :APPEL1=')) {
 			const incoming = response.split('=')[1]
 			this.setVariableValues({ incomingCall: incoming === '1' ? 'Yes' : 'No' })
 		} else if (response.startsWith('CFG=')) {
@@ -765,19 +774,18 @@ class AETAModule extends InstanceBase {
 		} else if (response.startsWith('BOU=')) {
 			this.setVariableValues({ testLoop: response.split('=')[1] })
 		} else if (response.startsWith('ALA:D1=')) {
-			const [d1, d2, d3] = response.match(/D1=(\d+),D2=(\d+),D3=(\d+)/).slice(1)
-			this.setVariableValues({ alarmD1: d1, alarmD2: d2, alarmD3: d3 })
+			const m = response.match(/D1=(\d+),D2=(\d+),D3=(\d+)/)
+			if (m) {
+				this.setVariableValues({ alarmD1: m[1], alarmD2: m[2], alarmD3: m[3] })
+			}
 		} else {
 			// Handle #KEY=VALUE or KEY=VALUE responses
-			const match = response.match(/^#?([A-Z0-9]+)=(.+)/)
+			const match = response.match(/^#?([A-Z0-9_]+)=(.+)/)
 			if (match) {
 				const key = match[1]
 				const value = match[2].split(' ')[0]
 				this.updateVariableFromKey(key, value)
 			} else if (!response.startsWith('AT') && !response.startsWith('-C') && response !== '') {
-				// Handle ATI response (Codec Model) - usually just the model name
-				// We assume if it's not any other known format, it might be the model name if we just sent ATI
-				// But to be safe, we can check against known model names or just store it if it looks like a model
 				if (response.includes('SCOOP') || response.includes('Scoopy')) {
 					this.setVariableValues({ codecModel: response })
 				}
@@ -1008,6 +1016,26 @@ class AETAModule extends InstanceBase {
 				break
 			case 'DNS':
 				this.setVariableValues({ dns: value })
+				break
+			case 'CHS1':
+			case 'CHS2':
+			case 'CHS3':
+				const chsIndex = key.slice(3)
+				this.setVariableValues({ [`micChannel${chsIndex}`]: value === '1' ? 'On' : 'Off' })
+				this.checkFeedbacks('micActive')
+				break
+			case 'HPF1':
+			case 'HPF2':
+			case 'HPF3':
+				const hpfIndex = key.slice(3)
+				this.setVariableValues({ [`hpf${hpfIndex}`]: value === '1' ? 'Active' : 'Off' })
+				break
+			case 'CHR1':
+			case 'CHR2':
+			case 'CHR3':
+				const chrIndex = key.slice(3)
+				const routings = { 0: 'Center', 1: 'Left / Half Left', 2: 'Right / Half Right' }
+				this.setVariableValues({ [`routing${chrIndex}`]: routings[value] || value })
 				break
 			case 'GIS1':
 			case 'GIS2':

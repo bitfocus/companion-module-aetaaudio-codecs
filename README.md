@@ -1,18 +1,20 @@
 # AETA Audio Codecs Companion Module
 
-This module allows you to control AETA Audio Codecs Bitfocus Companion.
+This module allows you to control AETA Audio Codecs via Bitfocus Companion.
 
 Utilities folder contains reference files for developers as well as a dial pad companion page template for phones/codecs numbers input.
 
 ## Features
 
-- Full call control (dial, hang up, redial, etc.)
-- Audio configuration (input/output gain, coding algorithm, bit rate, interface format, etc.)
-- Network configuration (type, IP quality, packet replication, DHCP/static, IP, DNS, gateway, mask)
-- System and advanced settings (5A system, presets, reset, custom AT# commands, ISDN/POTS, backup, loop, relay, GPI/GPO, etc.)
-- Feedbacks for connection, call, and alarm status
-- Variable support for dynamic actions
-- Comprehensive error handling
+- Full call control (dial, answer, hang up, redial)
+- Mic / Line input switches (Mute/Unmute toggle for Scoopy units)
+- Audio configuration (gain steps, phantom power, limiter, HPF filter, routing, max input/output levels, coding algorithm, bit rate in kbps, interface format)
+- Network configuration (transmission interface type, IP quality, packet replication, DHCP/static, IP, DNS, gateway, mask)
+- Asynchronous command queue with `OK`/`ERROR` acknowledgment synchronization and safety timeouts
+- Real-time UDP VU Metering with layered gauge presets
+- Feedbacks for connection, call states, mic active, and audio levels
+- Variable support for dynamic actions and status monitoring
+- Comprehensive AARC protocol error decoding
 
 ## Configuration
 
@@ -21,199 +23,107 @@ Utilities folder contains reference files for developers as well as a dial pad c
 - **Password**: AARC password if set (leave blank if none)
 - **Enable Status Polling**: Enable/disable automatic status updates
 - **Polling Interval**: How often to poll for status updates (ms)
-- **Enable VU Meter**: Enable/disable real-time VU meter monitoring
-- **VU Meter Interval**: How often to poll for VU meter updates (ms)
+- **Enable VU Meter**: Enable/disable real-time VU meter monitoring via UDP
+- **VU Meter Interval**: How often the codec broadcasts VU meter updates (ms, min 150ms)
+- **Companion IP (for UDP VU)**: IP address of the Companion host computer
+- **UDP Port**: UDP port to listen for `$BAR` level packets (default: 30000)
 
 ## Actions
 
 ### Call Control
 
-- Dial Number (manual entry or variable)  
-  _Applicable units: all units_
-- Hang Up  
-  _Applicable units: all units_
+- **Dial Number** (manual entry or variable)
+- **Answer Call** (accept incoming call on Codec 1 or 2)
+- **Hang Up** (terminate call on Codec 1 or 2)
+- **Keypad** (concatenate digits into keyPadInput variable)
 
 ### Audio Settings
 
-- Set Input Gain  
-  _Applicable units: HS3, S3, S4, S5, S+, SxS_
-- Set Output Gain  
-  _Applicable units: all units_
-- Set Coding Algorithm  
-  _Applicable units: all units_
-- Set Coding Bit Rate  
-  _Applicable units: all units_
-- Set Audio Interface Format  
-  _Applicable units: HS3, S3, S4, S5, Scoop5 S, Scoop5 S-IP_
-- Set AES Sync Mode  
-  _Applicable units: S4, S5, Scoop5 S, Scoop5 S-IP_
-- Set AES Nominal Sampling Rate  
-  _Applicable units: S4, S5, Scoop5 S, Scoop5 S-IP_
-- Set Input Impedance  
-  _Applicable units: S4, S5, Scoop5 S_
-- Set Output Load  
-  _Applicable units: HS3, S3_
-- Set Channel Panning Mode  
-  _Applicable units: S+, Sy+ S_
-- Set Output Signal Selection  
-  _Applicable units: S+, Sy+ S_
-- Set Input Attenuation Pad  
-  _Applicable units: S+, Sy+ S_
-- Set Headphone Coordination Channel Routing  
-  _Applicable units: S+, Sy+ S_
-- Monitor Audio Levels
+- **Set Mic / Line Channel Switch** (On, Off, Toggle)
+- **Set Input Gain Step** (0 dB, 16 dB, 32 dB, 48 dB)
+- **Set Phantom Power** (Off, +48V, +12V, T12)
+- **Set Input Limiter** (On, Off)
+- **Set Mic / Line High Pass Filter** (On, Off)
+- **Set Mic / Line Input Routing** (Center, Left, Right)
+- **Set Maximum Input Level** (0 to 22 dBu)
+- **Set Maximum Output Level** (0 to 22 dBu)
+- **Set Coding Algorithm** (Opus, G722, G711, AAC, Linear, etc.)
+- **Set Coding Bit Rate** (16 to 384 kbps)
+- **Set Audio Interface Format** (Analogue, AES/EBU)
+- **Set AES Sync Mode** (Genlock, Master)
+- **Set AES Nominal Sampling Rate** (32k, 48k, 96k)
+- **Set Input Impedance** (600 Ohm, High Z)
+- **Set Channel Panning Mode** (Full L/R, Half L/R)
+- **Set Output Signal Selection** (Send, Receive, Mix)
+- **Set Input Attenuation Pad** (No Pad, Pad Active)
+- **Set Headphone Coordination Channel Routing** (Program, Coordination, Split)
 
 ### Network Settings
 
-- Set Network Type  
-  _Applicable units: all units_
-- Set IP Quality  
-  _Applicable units: S4, S5, S+, SxS_
-- Set Packet Replication  
-  _Applicable units: S+, S5, SxS_
-- Set DHCP Mode  
-  _Applicable units: S4, S5, S+, SxS_
-- Set IP Address  
-  _Applicable units: S4, S5, S+, SxS_
-- Set DNS Address  
-  _Applicable units: S4, S5, S+, SxS_
-- Set Gateway  
-  _Applicable units: S4, S5, S+, SxS_
-- Set Subnet Mask  
-  _Applicable units: S4, S5, S+, SxS_
+- **Set Network Type** (ISDN, IP, Mobile IP, etc.)
+- **Set IP Quality** (0 to 5)
+- **Set Packet Replication** (Off, On, On Interleaved)
+- **Set DHCP Mode** (DHCP, Static)
+- **Set IP Address**
+- **Set DNS Address**
+- **Set Gateway**
+- **Set Subnet Mask**
 
 ### System Settings
 
-- Set 5A System  
-  _Applicable units: all units_
-- Load Preset Configuration (High Quality, Low Latency, Mobile Data, ISDN Backup)  
-  _Applicable units: all units (presets use multiple commands)_
-- Refresh Data
-- Reset Device  
-  _Applicable units: all units_
-- Send Custom AT# Command  
-  _Applicable units: all units_
+- **Set 5A System** (On, Off)
+- **Refresh Data** (manual query)
+- **Reset Device** (reboot via ATZ)
+- **Send Custom AT# Command**
 
-### Advanced/Other
+### Relay / GPIO Settings
 
-- Set Dial Method  
-  _Applicable units: S+, S4, S5, SxS_
-- Set Dial Tone  
-  _Applicable units: S+, S4, S5, SxS_
-- Set ISDN Call Filter  
-  _Applicable units: all units_
-- Set Proprietary ISDN Filter  
-  _Applicable units: HS3, S3_
-- Set High Layer Capability (HLC)  
-  _Applicable units: HS3, S3_
-- Set Auto Redial  
-  _Applicable units: S4, S5, S+, SxS_
-- Set Redial Retries  
-  _Applicable units: S4, S5, S+, SxS_
-- Set Redial Wait Time  
-  _Applicable units: S4, S5, S+, SxS_
-- Set Loop Control  
-  _Applicable units: S4, S5, Scoop5 S, Scoop5 S-IP_
-- Set Backup Network  
-  _Applicable units: S4, S5, SxS_
-- Set Passive Backup Mode  
-  _Applicable units: S4, S5, SxS_
-- Set Original/Copy Field (MPEG only)  
-  _Applicable units: HS3, S3_
-- Set Copyright Field (MPEG only)  
-  _Applicable units: HS3, S3_
-- Set Error Correction/Protected Mode  
-  _Applicable units: all units_
-- Set Clock Mode (POTS)  
-  _Applicable units: S+, S5, SxS_
-- Set Line Level (POTS)  
-  _Applicable units: S+, S5, SxS_
-- Set Speed (POTS)  
-  _Applicable units: S+, S4, S5, SxS_
-- Set Data Channel  
-  _Applicable units: all units_
-- Set Data Channel Baud Rate  
-  _Applicable units: all units_
-- Set Relay Transmission  
-  _Applicable units: all units_
-- Set GPI State  
-  _Applicable units: S+, S4, S5, SxS_
-- Set GPO State  
-  _Applicable units: S+, S4, S5, SxS_
-- Set Auxiliary 3 kHz Audio Channel  
-  _Applicable units: HS3, S3, S4, S5_
-- Display Text Message  
-  _Applicable units: S+, S4, S5, SxS_
+- **Set Relay Transmission**
+- **Set GPI State**
+- **Set GPO State**
 
 ## Feedbacks
 
-- Codec Connected
-- Ringing
-- Calling
-- Call Established
-- Call Released
-- Codec Alarms
-- Audio Levels (VU Meter)
+- **Codec Connected**
+- **Ringing**
+- **Calling**
+- **Call Established**
+- **Call Released**
+- **Mic Channel Active**
+- **Audio Levels (VU Meter)**
 
 ## Variables
 
-- Connection Status, Codec Model, Last Error Message
-- Ringing/Calling/Established/Released Status
-- Dial Number, Local Number
-- Coding Algorithm, Bit Rate, Audio Status, Audio Level, Input/Output Gain
-- Tx Left/Right Level, Rx Left/Right Level
-- Network Type, IP Quality, Packet Replication, Network Quality, Jitter Buffer Status
-- Active Alarms, 5A System Status, Configuration Number, Test Loop Status
-- IP Address, IP Mask, Gateway, DNS, DHCP Mode
+- **Connection & Call**: `connectionStatus`, `codecModel`, `ringing`, `calling`, `established`, `released`, `lastConnectedNumber`, `keyPadInput`, `lastError`
+- **Audio Levels**: `audioLevelTxLeft`, `audioLevelTxRight`, `audioLevelRxLeft`, `audioLevelRxRight`
+- **Audio Config**: `codingAlgorithm`, `codingBitRate`, `micChannel1..3`, `inputGainStep1..3`, `phantomPower1..3`, `limiter1..3`, `hpf1..3`, `routing1..3`
+- **Network**: `networkType`, `ipQuality`, `ipAddress`, `gateway`, `dns`, `dhcp`
 
 ## Supported Models
 
-- HIFISCOOP 3
-- SCOOP 3
-- SCOOP 4+
-- SCOOPY+
-- Scoop5 S
-- Scoop5 S-IP
-- Scoopy+ S
-
-## Error Handling
-
-Handles:
-
-- Connection failures
-- Authentication errors
-- Invalid commands
-- Network issues
-- Audio problems
-- Hardware alarms
+- HIFISCOOP 3 5AS (HS3)
+- SCOOP 3 5AS (S3)
+- SCOOP 4+ (S4)
+- SCOOPY+ (S+)
+- SCOOP 5 / SCOOP 5 IP (S5)
+- Scoop5 S / Scoop5 S-IP / Scoopy+ S (SxS)
 
 ## Version History
+
+### 2.2.1-beta
+
+- Implemented Promise-based asynchronous command queue with `OK`/`ERROR` acknowledgment synchronization and 1500ms safety timeout
+- Added `Answer Call` action (`ATA1` / `ATA2`)
+- Added `Set Mic / Line Channel Switch` (`AT#CHS1..3`) with on/off/toggle support and `Mic Channel Active` feedback
+- Added High-Pass Filter (`AT#HPF`) and Mic Routing (`AT#CHR`) actions and variables
+- Fixed `setCodingBitRate` to send integer kbps values (`AT#CHD1=<kbps>`) with automated upgrade script migration
+- Fixed SIP URI regex to preserve full caller/called IDs
+- Removed broken `loadPreset` and fictitious `monitorAudio` (`AT#VU`) actions
+- Updated `dial_and_hangup` preset to default to `$(aetaaudio-codecs:keyPadInput)`
+- Aligned error code interpretation with official AARC §5.4 protocol table
 
 ### 2.2.0-beta
 
 - Upgraded to Bitfocus Companion API 2.1 (Companion 5.0+)
 - Added layered button presets with real-time audio level gauges for stereo and mono Tx/Rx monitoring
 - Implemented preset alternatives providing both rich layered gauges and simple fallback styles
-- Fixed button presets images
-
-### 2.1.0-beta
-
-- Added model filtering to actions and variables
-
-### 2.0.0-beta
-
-- Major update to support Companion API 2.0
-
-### 1.1.2-beta
-
-- Fixed states are now stored as booleans
-- Fixed number/SIP field not being parsed properly
-
-### 1.1.1-beta
-
-- Implemented real-time VU Metering (Tx/Rx Levels)
-- Improved status reporting and error handling
-
-### 1.0.3-beta
-
-- fixed call states feedbacks

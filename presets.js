@@ -425,7 +425,7 @@ function GetPresetsList() {
 				down: [
 					{
 						actionId: 'dial',
-						options: { number: '' },
+						options: { number: '$(aetaaudio-codecs:keyPadInput)' },
 					},
 				],
 				up: [],

@@ -114,6 +114,30 @@ module.exports = {
 					}
 				},
 			},
+			micActive: {
+				type: 'boolean',
+				name: 'Mic Channel Active',
+				description: 'Changes button color when specified mic channel is active (unmuted)',
+				defaultStyle: { bgcolor: combineRgb(255, 0, 0) },
+				options: [
+					{
+						type: 'dropdown',
+						label: 'Channel',
+						id: 'channel',
+						default: '1',
+						choices: [
+							{ id: '1', label: 'Channel 1' },
+							{ id: '2', label: 'Channel 2' },
+							{ id: '3', label: 'Channel 3' },
+						],
+					},
+				],
+				callback: (feedback) => {
+					const ch = feedback.options.channel || '1'
+					const val = instance.getVariableValue ? instance.getVariableValue(`micChannel${ch}`) : 'Off'
+					return val === 'On'
+				},
+			},
 		}
 	},
 }

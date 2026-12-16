@@ -47,12 +47,22 @@ module.exports = {
 			aesSyncMode: { name: 'AES Sync Mode', models: ['S4', 'S5', 'SxS'] }, // AT#SYNC
 			aesSamplingRate: { name: 'AES Sampling Rate', models: ['S4', 'S5', 'SxS'] }, // AT#AES
 			inputImpedance: { name: 'Input Impedance', models: ['S4', 'S5', 'SxS'] }, // AT#ZIN
-			outputLoad: { name: 'Output Load', models: ['HS3', 'S3'] }, // AT#IMP
 			channelPanning: { name: 'Channel Panning', models: ['S+', 'SxS'] }, // AT#CPM
 			outputSignal: { name: 'Output Signal', models: ['S+', 'SxS'] }, // AT#OSEL
 			inputPad: { name: 'Input Pad', models: ['S+', 'SxS'] }, // AT#PADi
 			coordinationChannelRouting: { name: 'Coordination Channel Routing', models: ['S+', 'SxS'] }, // AT#CCRi
-			smsMessage: { name: 'Last SMS Message', models: ['S+', 'S4', 'S5', 'SxS'] }, // AT#SMS
+			// Mic Channel switches (AT#CHS)
+			micChannel1: { name: 'Mic 1 Channel State', models: ['S+', 'SxS'] }, // AT#CHS1
+			micChannel2: { name: 'Mic 2 Channel State', models: ['S+', 'SxS'] }, // AT#CHS2
+			micChannel3: { name: 'Mic 3 Channel State', models: ['S+', 'SxS'] }, // AT#CHS3
+			// High-Pass Filter (AT#HPF)
+			hpf1: { name: 'Input 1 HP Filter', models: ['S+', 'SxS'] }, // AT#HPF1
+			hpf2: { name: 'Input 2 HP Filter', models: ['S+', 'SxS'] }, // AT#HPF2
+			hpf3: { name: 'Input 3 HP Filter', models: ['S+', 'SxS'] }, // AT#HPF3
+			// Routing (AT#CHR)
+			routing1: { name: 'Input 1 Routing', models: ['S+', 'SxS'] }, // AT#CHR1
+			routing2: { name: 'Input 2 Routing', models: ['S+', 'SxS'] }, // AT#CHR2
+			routing3: { name: 'Input 3 Routing', models: ['S+', 'SxS'] }, // AT#CHR3
 			// Audio Input Controls
 			inputGainStep1: { name: 'Input 1 Gain Step', models: ['S+', 'SxS'] }, // AT#GIS1
 			inputGainStep2: { name: 'Input 2 Gain Step', models: ['S+', 'SxS'] }, // AT#GIS2
@@ -72,34 +82,12 @@ module.exports = {
 			incomingCall: { name: 'Incoming Call' }, // AT#SUP ENT:APPEL1=
 			activeAlarms: { name: 'Active Alarms' },
 			lastError: { name: 'Last Error Message' },
-			audioStatus: { name: 'Audio Status' },
-			jitterBuffer: { name: 'Jitter Buffer Status' },
 			audioLevel: { name: 'Audio Level' },
 			audioLevelTxLeft: { name: 'Audio Level Tx Left' },
 			audioLevelTxRight: { name: 'Audio Level Tx Right' },
 			audioLevelRxLeft: { name: 'Audio Level Rx Left' },
 			audioLevelRxRight: { name: 'Audio Level Rx Right' },
 			lastConnectedNumber: { name: 'Last Connected Number' },
-			// Dial/Location numbers (keep for compatibility)
-			number1: { name: 'Dial Number 1' },
-			number2: { name: 'Dial Number 2' },
-			number3: { name: 'Dial Number 3' },
-			number4: { name: 'Dial Number 4' },
-			number5: { name: 'Dial Number 5' },
-			number6: { name: 'Dial Number 6' },
-			number7: { name: 'Dial Number 7' },
-			number8: { name: 'Dial Number 8' },
-			location1: { name: 'Local Number 1' },
-			location2: { name: 'Local Number 2' },
-			location3: { name: 'Local Number 3' },
-			location4: { name: 'Local Number 4' },
-			location5: { name: 'Local Number 5' },
-			location6: { name: 'Local Number 6' },
-			location7: { name: 'Local Number 7' },
-			location8: { name: 'Local Number 8' },
-			// Config and alarm bytes
-			configNumber: { name: 'Configuration Number' },
-			testLoop: { name: 'Test Loop Status' },
 			alarmD1: { name: 'Alarm Byte 1' },
 			alarmD2: { name: 'Alarm Byte 2' },
 			alarmD3: { name: 'Alarm Byte 3' },
@@ -163,12 +151,19 @@ module.exports = {
 			aesSyncMode: 'Unknown',
 			aesSamplingRate: 'Unknown',
 			inputImpedance: 'Unknown',
-			outputLoad: 'Unknown',
 			channelPanning: 'Unknown',
 			outputSignal: 'Unknown',
 			inputPad: 'Unknown',
 			coordinationChannelRouting: 'Unknown',
-			smsMessage: '',
+			micChannel1: 'Unknown',
+			micChannel2: 'Unknown',
+			micChannel3: 'Unknown',
+			hpf1: 'Unknown',
+			hpf2: 'Unknown',
+			hpf3: 'Unknown',
+			routing1: 'Unknown',
+			routing2: 'Unknown',
+			routing3: 'Unknown',
 			inputGainStep1: 'Unknown',
 			inputGainStep2: 'Unknown',
 			inputGainStep3: 'Unknown',
@@ -186,32 +181,12 @@ module.exports = {
 			incomingCall: 'Unknown',
 			activeAlarms: 'Unknown',
 			lastError: '',
-			audioStatus: 'Unknown',
-			jitterBuffer: 'Unknown',
 			audioLevel: 'Unknown',
 			audioLevelTxLeft: 'Unknown',
 			audioLevelTxRight: 'Unknown',
 			audioLevelRxLeft: 'Unknown',
 			audioLevelRxRight: 'Unknown',
 			lastConnectedNumber: 'Unknown',
-			number1: 'Unknown',
-			number2: 'Unknown',
-			number3: 'Unknown',
-			number4: 'Unknown',
-			number5: 'Unknown',
-			number6: 'Unknown',
-			number7: 'Unknown',
-			number8: 'Unknown',
-			location1: 'Unknown',
-			location2: 'Unknown',
-			location3: 'Unknown',
-			location4: 'Unknown',
-			location5: 'Unknown',
-			location6: 'Unknown',
-			location7: 'Unknown',
-			location8: 'Unknown',
-			configNumber: 'Unknown',
-			testLoop: 'Unknown',
 			alarmD1: 'Unknown',
 			alarmD2: 'Unknown',
 			alarmD3: 'Unknown',

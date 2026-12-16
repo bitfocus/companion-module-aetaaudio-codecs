@@ -62,61 +62,82 @@ module.exports = {
 				callback: async (event, context) => {
 					instance.log('info', 'Dial action triggered')
 					if (context?.abortSignal?.aborted) return
-					if (!instance.feedbackState.codecConnected) {
+					if (!instance.socket?.isConnected || instance.socket.destroyed) {
 						instance.log('warn', 'Codec not connected - cannot dial')
 						return
 					}
-					if (!instance.socket?.isConnected) {
-						instance.log('warn', 'Socket not connected - cannot dial')
-						return
-					}
 					let number = event.options.number
+					if (typeof number !== 'string') number = String(number || '')
+					number = number.trim()
 					if (!number) {
 						instance.log('warn', 'No number provided for dial action')
 						return
 					}
 					try {
-						// First store the number and wait for OK
 						await instance.sendCommand(`AT#NUM1=${number}`)
 						if (context?.abortSignal?.aborted) return
-						// Wait a short moment to ensure the command was processed
-						await new Promise((resolve, reject) => {
-							const timer = setTimeout(resolve, 100)
-							context?.abortSignal?.addEventListener(
-								'abort',
-								() => {
-									clearTimeout(timer)
-									reject(new Error('Action aborted'))
-								},
-								{ once: true },
-							)
-						})
-						if (context?.abortSignal?.aborted) return
-						// Then initiate the call as a separate command
 						await instance.sendCommand('ATDS1')
 						instance.log('info', `Dialing ${number}`)
 						instance.setVariableValues({ keyPadInput: '' })
-						instance.debouncedRefreshData() // Use debounced version
 					} catch (error) {
 						if (context?.abortSignal?.aborted) return
 						instance.log('error', `Failed to dial: ${error.message}`)
 					}
 				},
 			},
+			answerCall: {
+				name: 'Answer Call',
+				description: 'Accept an incoming call on the active codec.',
+				options: [
+					{
+						type: 'dropdown',
+						label: 'Codec',
+						id: 'codec',
+						default: '1',
+						choices: [
+							{ id: '1', label: 'Codec 1' },
+							{ id: '2', label: 'Codec 2' },
+						],
+					},
+				],
+				callback: async (event) => {
+					instance.log('info', 'Answer Call action triggered')
+					if (!instance.socket?.isConnected || instance.socket.destroyed) {
+						instance.log('warn', 'Codec not connected - cannot answer call')
+						return
+					}
+					try {
+						await instance.sendCommand(`ATA${event.options.codec || '1'}`)
+						instance.log('info', `Call answered on codec ${event.options.codec || '1'}`)
+					} catch (error) {
+						instance.log('error', `Failed to answer call: ${error.message}`)
+					}
+				},
+			},
 			hangup: {
 				name: 'Hang Up',
 				description: 'Terminate the current call on the active codec.',
-				options: [],
-				callback: async () => {
+				options: [
+					{
+						type: 'dropdown',
+						label: 'Codec',
+						id: 'codec',
+						default: '1',
+						choices: [
+							{ id: '1', label: 'Codec 1' },
+							{ id: '2', label: 'Codec 2' },
+						],
+					},
+				],
+				callback: async (event) => {
 					instance.log('info', 'Hang Up action triggered')
 					if (!instance.socket?.isConnected || instance.socket.destroyed) {
 						instance.log('warn', 'Codec not connected - cannot hang up')
 						return
 					}
 					try {
-						await instance.sendCommand('ATH1')
-						instance.log('info', 'Call hung up successfully')
-						instance.debouncedRefreshData() // Use debounced version
+						await instance.sendCommand(`ATH${event.options.codec || '1'}`)
+						instance.log('info', `Call hung up successfully on codec ${event.options.codec || '1'}`)
 					} catch (error) {
 						instance.log('error', `Failed to hang up: ${error.message}`)
 					}
@@ -293,21 +314,25 @@ module.exports = {
 			},
 			setCodingBitRate: {
 				name: 'Set Coding Bit Rate',
-				description: 'Set the bit rate for the selected codec.',
+				description: 'Set the bit rate in kbps for the selected codec.',
 				options: [
 					{
 						type: 'dropdown',
 						label: 'Bit Rate',
 						id: 'bitrate',
-						default: '7', // 128 kbps as a common default
+						default: '128',
 						choices: [
-							{ id: '0', label: '16 kbps' },
-							{ id: '1', label: '32 kbps' },
-							{ id: '3', label: '64 kbps' },
-							{ id: '5', label: '96 kbps' },
-							{ id: '7', label: '128 kbps' },
-							{ id: '11', label: '192 kbps' },
-							{ id: '15', label: '256 kbps' },
+							{ id: '16', label: '16 kbps' },
+							{ id: '24', label: '24 kbps' },
+							{ id: '32', label: '32 kbps' },
+							{ id: '48', label: '48 kbps' },
+							{ id: '56', label: '56 kbps' },
+							{ id: '64', label: '64 kbps' },
+							{ id: '96', label: '96 kbps' },
+							{ id: '128', label: '128 kbps' },
+							{ id: '192', label: '192 kbps' },
+							{ id: '256', label: '256 kbps' },
+							{ id: '384', label: '384 kbps' },
 						],
 					},
 				],
@@ -319,8 +344,7 @@ module.exports = {
 					}
 					try {
 						await instance.sendCommand(`AT#CHD1=${event.options.bitrate}`)
-						instance.log('info', `Coding bit rate set to ${event.options.bitrate}`)
-						instance.debouncedRefreshData() // Use debounced version
+						instance.log('info', `Coding bit rate set to ${event.options.bitrate} kbps`)
 					} catch (error) {
 						instance.log('error', `Failed to set coding bit rate: ${error.message}`)
 					}
@@ -332,34 +356,7 @@ module.exports = {
 				options: [],
 				callback: async () => {
 					instance.log('info', 'Refresh Data action triggered')
-					instance.refreshData() // Use immediate refresh for manual action
-				},
-			},
-			monitorAudio: {
-				name: 'Monitor Audio Levels',
-				description: 'Start or stop periodic monitoring of audio levels.',
-				options: [
-					{
-						type: 'dropdown',
-						label: 'State',
-						id: 'state',
-						default: '1',
-						choices: [
-							{ id: '1', label: 'Start Monitoring' },
-							{ id: '0', label: 'Stop Monitoring' },
-						],
-					},
-				],
-				callback: async (event) => {
-					instance.log('info', 'Audio monitoring action triggered')
-					if (!instance.socket?.isConnected || instance.socket.destroyed) {
-						instance.log('warn', 'Codec not connected - cannot monitor audio')
-						return
-					}
-					const state = event.options.state
-					// Enable/disable periodic audio level updates
-					instance.queueCommand(`AT#VU=${state}`)
-					instance.log('info', `Audio monitoring ${state === '1' ? 'started' : 'stopped'}`)
+					instance.refreshData()
 				},
 			},
 			setMaxInputLevel: {
@@ -376,79 +373,12 @@ module.exports = {
 					},
 				],
 				callback: async (event) => {
-					if (!instance.socket?.isConnected) return
+					if (!instance.socket?.isConnected || instance.socket.destroyed) return
 					try {
 						await instance.sendCommand(`AT#GIN=${event.options.gain}`)
 						instance.log('info', `Max input level set to ${event.options.gain}`)
-						instance.debouncedRefreshData() // Use debounced version
 					} catch (error) {
 						instance.log('error', `Failed to set input gain: ${error.message}`)
-					}
-				},
-			},
-			loadPreset: {
-				name: 'Load Preset Configuration',
-				description: 'Apply a preset configuration for common use cases.',
-				options: [
-					{
-						type: 'dropdown',
-						label: 'Preset',
-						id: 'preset',
-						default: 'high_quality',
-						choices: [
-							{ id: 'high_quality', label: 'High Quality (Opus)' },
-							{ id: 'low_latency', label: 'Low Latency (G722)' },
-							{ id: 'mobile', label: 'Mobile Network' },
-						],
-					},
-				],
-				callback: async (event, context) => {
-					if (!instance.socket?.isConnected) return
-					if (context?.abortSignal?.aborted) return
-
-					const presets = {
-						high_quality: [
-							'AT#COD1=51', // Opus Stereo
-							'AT#CHD1=15', // 256 kbps
-							'AT#FRE=1', // 48kHz sampling
-						],
-						low_latency: [
-							'AT#COD1=7', // G722 SRT
-							'AT#CHD1=3', // 64 kbps
-							'AT#FRE=0', // 32kHz sampling
-						],
-						mobile: [
-							'AT#COD1=50', // Opus Mono
-							'AT#CHD1=1', // 32 kbps
-							'AT#FRE=0', // 32kHz sampling
-						],
-					}
-
-					try {
-						const commands = presets[event.options.preset]
-						if (commands) {
-							for (const cmd of commands) {
-								if (context?.abortSignal?.aborted) return
-								await instance.sendCommand(cmd)
-								if (context?.abortSignal?.aborted) return
-								await new Promise((resolve, reject) => {
-									const timer = setTimeout(resolve, 100)
-									context?.abortSignal?.addEventListener(
-										'abort',
-										() => {
-											clearTimeout(timer)
-											reject(new Error('Action aborted'))
-										},
-										{ once: true },
-									)
-								})
-							}
-							instance.log('info', `Preset ${event.options.preset} loaded successfully`)
-							instance.debouncedRefreshData() // Use debounced version
-						}
-					} catch (error) {
-						if (context?.abortSignal?.aborted) return
-						instance.log('error', `Failed to load preset: ${error.message}`)
 					}
 				},
 			},
@@ -833,6 +763,125 @@ module.exports = {
 					}
 				},
 			},
+			setMicChannel: {
+				name: 'Set Mic / Line Channel Switch',
+				description: 'Enable, disable, or toggle a mic/line input channel.',
+				models: ['S+', 'SxS'],
+				options: [
+					{
+						type: 'dropdown',
+						label: 'Channel',
+						id: 'channel',
+						default: '1',
+						choices: [
+							{ id: '1', label: 'Channel 1' },
+							{ id: '2', label: 'Channel 2' },
+							{ id: '3', label: 'Channel 3' },
+						],
+					},
+					{
+						type: 'dropdown',
+						label: 'State',
+						id: 'state',
+						default: '1',
+						choices: [
+							{ id: '1', label: 'On (Unmute)' },
+							{ id: '0', label: 'Off (Mute)' },
+							{ id: 'toggle', label: 'Toggle' },
+						],
+					},
+				],
+				callback: async (event) => {
+					if (!instance.socket?.isConnected || instance.socket.destroyed) return
+					const ch = event.options.channel || '1'
+					let targetState = event.options.state
+					if (targetState === 'toggle') {
+						const current = instance.getVariableValue ? instance.getVariableValue(`micChannel${ch}`) : 'Off'
+						targetState = current === 'On' ? '0' : '1'
+					}
+					try {
+						await instance.sendCommand(`AT#CHS${ch}=${targetState}`)
+						instance.log('info', `Mic Channel ${ch} set to ${targetState === '1' ? 'On' : 'Off'}`)
+					} catch (error) {
+						instance.log('error', `Failed to set mic channel switch: ${error.message}`)
+					}
+				},
+			},
+			setHPF: {
+				name: 'Set Mic / Line High Pass Filter',
+				description: 'Enable or disable the high-pass filter for an input channel.',
+				models: ['S+', 'SxS'],
+				options: [
+					{
+						type: 'dropdown',
+						label: 'Channel',
+						id: 'channel',
+						default: '1',
+						choices: [
+							{ id: '1', label: 'Channel 1' },
+							{ id: '2', label: 'Channel 2' },
+							{ id: '3', label: 'Channel 3' },
+						],
+					},
+					{
+						type: 'dropdown',
+						label: 'HP Filter',
+						id: 'state',
+						default: '0',
+						choices: [
+							{ id: '0', label: 'Off' },
+							{ id: '1', label: 'Active' },
+						],
+					},
+				],
+				callback: async (event) => {
+					if (!instance.socket?.isConnected || instance.socket.destroyed) return
+					try {
+						await instance.sendCommand(`AT#HPF${event.options.channel}=${event.options.state}`)
+						instance.log('info', `Input ${event.options.channel} HPF set to ${event.options.state}`)
+					} catch (error) {
+						instance.log('error', `Failed to set HPF: ${error.message}`)
+					}
+				},
+			},
+			setMicRouting: {
+				name: 'Set Mic / Line Input Routing',
+				description: 'Set channel routing (Center, Left, Right).',
+				models: ['S+', 'SxS'],
+				options: [
+					{
+						type: 'dropdown',
+						label: 'Channel',
+						id: 'channel',
+						default: '1',
+						choices: [
+							{ id: '1', label: 'Channel 1' },
+							{ id: '2', label: 'Channel 2' },
+							{ id: '3', label: 'Channel 3' },
+						],
+					},
+					{
+						type: 'dropdown',
+						label: 'Routing',
+						id: 'routing',
+						default: '0',
+						choices: [
+							{ id: '0', label: 'Center' },
+							{ id: '1', label: 'Left / Half Left' },
+							{ id: '2', label: 'Right / Half Right' },
+						],
+					},
+				],
+				callback: async (event) => {
+					if (!instance.socket?.isConnected || instance.socket.destroyed) return
+					try {
+						await instance.sendCommand(`AT#CHR${event.options.channel}=${event.options.routing}`)
+						instance.log('info', `Input ${event.options.channel} routing set to ${event.options.routing}`)
+					} catch (error) {
+						instance.log('error', `Failed to set input routing: ${error.message}`)
+					}
+				},
+			},
 			setInputGainStep: {
 				name: 'Set Input Gain Step',
 				description: 'Set the input gain step (Mic/Line level).',
@@ -867,7 +916,6 @@ module.exports = {
 					try {
 						await instance.sendCommand(`AT#GIS${event.options.channel}=${event.options.step}`)
 						instance.log('info', `Input ${event.options.channel} gain step set to ${event.options.step}`)
-						instance.debouncedRefreshData()
 					} catch (error) {
 						instance.log('error', `Failed to set input gain step: ${error.message}`)
 					}
@@ -906,7 +954,6 @@ module.exports = {
 					try {
 						await instance.sendCommand(`AT#PWR${event.options.channel}=${event.options.mode}`)
 						instance.log('info', `Input ${event.options.channel} phantom power set to ${event.options.mode}`)
-						instance.debouncedRefreshData()
 					} catch (error) {
 						instance.log('error', `Failed to set phantom power: ${error.message}`)
 					}
@@ -943,7 +990,6 @@ module.exports = {
 					try {
 						await instance.sendCommand(`AT#LIM${event.options.channel}=${event.options.state}`)
 						instance.log('info', `Input ${event.options.channel} limiter set to ${event.options.state}`)
-						instance.debouncedRefreshData()
 					} catch (error) {
 						instance.log('error', `Failed to set input limiter: ${error.message}`)
 					}
