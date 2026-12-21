@@ -407,7 +407,7 @@ module.exports = {
 					}
 					try {
 						await instance.sendCommand(cmd)
-						instance.log('info', `Custom command sent: ${cmd}`)
+						instance.log('info', `Custom command sent: ${instance.maskSecrets(cmd)}`)
 						instance.debouncedRefreshData()
 					} catch (error) {
 						instance.log('error', `Failed to send custom command: ${error.message}`)

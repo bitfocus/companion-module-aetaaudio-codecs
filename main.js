@@ -32,6 +32,26 @@ class AETAModule extends InstanceBase {
 		}
 		this.refreshDataTimeout = null
 		this.refreshDataDelay = 500
+		// Authentication state, reset on every new connection
+		this.authRetried = false
+		this.authFailed = false
+	}
+
+	// Hide the AARC password in anything we log (AT#PWD=<password> -> AT#PWD=****)
+	maskSecrets(text) {
+		return String(text).replace(/(AT#PWD=)[^\r\n]+/gi, '$1****')
+	}
+
+	// Config as a JSON string with the password redacted, for logging
+	redactConfig(config) {
+		if (!config) return JSON.stringify(config)
+		return JSON.stringify({ ...config, password: config.password ? '****' : '' })
+	}
+
+	// Set the module status to Ok, unless authentication has failed on this connection
+	markStatusOk() {
+		if (this.authFailed) return
+		this.updateStatus(InstanceStatus.Ok)
 	}
 
 	initModule() {
@@ -69,7 +89,7 @@ class AETAModule extends InstanceBase {
 
 	async init(config) {
 		this.log('info', '***** init ENTRY POINT REACHED *****')
-		this.log('debug', `Initializing with config: ${JSON.stringify(config)}`)
+		this.log('debug', `Initializing with config: ${this.redactConfig(config)}`)
 		this.config = config
 
 		// Check for valid configuration
@@ -96,6 +116,8 @@ class AETAModule extends InstanceBase {
 	}
 
 	async onConnectionEstablished() {
+		this.authRetried = false
+		this.authFailed = false
 		this.updateStatus(InstanceStatus.Ok)
 		this.log('info', 'Connection established, configuring codec...')
 
@@ -192,8 +214,8 @@ class AETAModule extends InstanceBase {
 	// Handle configuration updates
 	async configUpdated(config) {
 		this.log('warn', '***** configUpdated ENTRY POINT REACHED *****')
-		this.log('debug', `Old config: ${JSON.stringify(this.config)}`)
-		this.log('debug', `New config: ${JSON.stringify(config)}`)
+		this.log('debug', `Old config: ${this.redactConfig(this.config)}`)
+		this.log('debug', `New config: ${this.redactConfig(config)}`)
 		this.log('debug', `Module initialization state: ${this.isInitialized}`)
 
 		try {
@@ -333,7 +355,7 @@ class AETAModule extends InstanceBase {
 				this.dataBuffer += data.toString('latin1')
 
 				// Log every processed TCP message received (latin1 string)
-				this.log('info', `[CODEC] ${data.toString('latin1').trim()}`)
+				this.log('info', `[CODEC] ${this.maskSecrets(data.toString('latin1').trim())}`)
 
 				// Split buffer on all line endings (\n, \r)
 				let lines = this.dataBuffer.split(/\n|\r/)
@@ -346,7 +368,7 @@ class AETAModule extends InstanceBase {
 						if (!this.feedbackState.codecConnected && trimmedMsg.length > 0) {
 							this.log('info', 'Got response from codec - marking as connected')
 							this.feedbackState.codecConnected = true
-							this.updateStatus(InstanceStatus.Ok)
+							this.markStatusOk()
 							this.initializeCodec()
 						}
 						this.parseResponse(trimmedMsg)
@@ -426,7 +448,9 @@ class AETAModule extends InstanceBase {
 		if (this.udpSocket) {
 			try {
 				this.udpSocket.close()
-			} catch (e) {}
+			} catch (e) {
+				this.log('debug', `UDP socket close error: ${e.message}`)
+			}
 			this.udpSocket = null
 		}
 
@@ -507,7 +531,7 @@ class AETAModule extends InstanceBase {
 		}
 	}
 
-	sendCommand(command) {
+	sendCommand(command, { front = false } = {}) {
 		return new Promise((resolve, reject) => {
 			if (!this.socket?.isConnected || this.socket.destroyed) {
 				return reject(new Error('Socket not connected'))
@@ -517,12 +541,18 @@ class AETAModule extends InstanceBase {
 			if (!cleanCmd) return resolve('OK')
 
 			// Send raw command without appending \r (as requested to prevent hardware failures)
-			this.commandQueue.push({
+			const entry = {
 				rawCommand: cleanCmd,
 				command: cleanCmd,
 				resolve,
 				reject,
-			})
+			}
+			// `front` puts the command ahead of everything already queued (used for the password re-send)
+			if (front) {
+				this.commandQueue.unshift(entry)
+			} else {
+				this.commandQueue.push(entry)
+			}
 
 			this.processCommandQueue()
 		})
@@ -544,7 +574,7 @@ class AETAModule extends InstanceBase {
 		}
 
 		this.sendCommand(cleanCmd).catch((err) => {
-			this.log('debug', `Queued command error (${cleanCmd}): ${err.message}`)
+			this.log('debug', `Queued command error (${this.maskSecrets(cleanCmd)}): ${err.message}`)
 		})
 	}
 
@@ -565,7 +595,7 @@ class AETAModule extends InstanceBase {
 		// Safety timeout: 1500ms if no response received (prevents queue lockup)
 		current.timer = setTimeout(() => {
 			if (this.activeCommand === current) {
-				this.log('warn', `Timeout waiting for response to "${current.rawCommand}"`)
+				this.log('warn', `Timeout waiting for response to "${this.maskSecrets(current.rawCommand)}"`)
 				current.resolve('TIMEOUT')
 				this.activeCommand = null
 				this.isProcessingCommands = false
@@ -574,10 +604,10 @@ class AETAModule extends InstanceBase {
 		}, 1500)
 
 		try {
-			this.log('debug', `Sending command: "${current.rawCommand}"`)
+			this.log('debug', `Sending command: "${this.maskSecrets(current.rawCommand)}"`)
 			await this.socket.sendAsync(current.command)
 		} catch (error) {
-			this.log('error', `Failed to send command "${current.rawCommand}": ${error.message}`)
+			this.log('error', `Failed to send command "${this.maskSecrets(current.rawCommand)}": ${error.message}`)
 			if (current.timer) clearTimeout(current.timer)
 			current.reject(error)
 			this.activeCommand = null
@@ -649,9 +679,13 @@ class AETAModule extends InstanceBase {
 	}
 
 	parseResponse(response) {
+		// Command this reply acknowledges (captured before the queue moves on)
+		let completedCommand = null
+
 		// Handle command acknowledgment and resolve active Promise in queue (PROT-02)
 		if (response === 'OK' || response.startsWith('ERROR') || response === 'NOPASSWD') {
 			if (this.activeCommand) {
+				completedCommand = this.activeCommand.rawCommand
 				if (this.activeCommand.timer) {
 					clearTimeout(this.activeCommand.timer)
 				}
@@ -670,7 +704,7 @@ class AETAModule extends InstanceBase {
 		if (!this.feedbackState.codecConnected && (response.includes('SCOOP') || response === 'OK')) {
 			this.log('info', 'Codec responded - connection verified')
 			this.feedbackState.codecConnected = true
-			this.updateStatus(InstanceStatus.Ok)
+			this.markStatusOk()
 			return
 		}
 
@@ -690,7 +724,7 @@ class AETAModule extends InstanceBase {
 			if (!this.feedbackState.codecConnected) {
 				this.log('info', 'Setting codec as connected due to OK response')
 				this.feedbackState.codecConnected = true
-				this.updateStatus(InstanceStatus.Ok)
+				this.markStatusOk()
 			}
 		} else if (response.startsWith('ERROR')) {
 			this.log('warn', `Error response received: "${response}"`)
@@ -724,16 +758,15 @@ class AETAModule extends InstanceBase {
 			const errorDesc = aarcErrors[errorCode] || `Error ${errorCode || 'unknown'}`
 			this.log('warn', `AARC Error ${errorCode}: ${errorDesc}`)
 
-			if (errorCode === '51' || errorCode === '53') {
-				this.log('warn', 'Authentication required - sending password')
-				this.queueCommand(`AT#PWD=${this.config.password || ''}`)
-			}
-
 			this.setVariableValues({
 				connectionStatus: 'Error',
 				lastError: errorDesc,
 			})
 			this.feedbackState.codecConnected = false
+
+			if (errorCode === '51' || errorCode === '53') {
+				this.handleAuthError(completedCommand)
+			}
 		} else if (response === '$RINGING_1') {
 			// Call state notifications from AARC protocol
 			this.log('info', 'Incoming call notification')
@@ -769,8 +802,6 @@ class AETAModule extends InstanceBase {
 		} else if (response.startsWith('ENT:APPEL1=') || response.startsWith('ENT :APPEL1=')) {
 			const incoming = response.split('=')[1]
 			this.setVariableValues({ incomingCall: incoming === '1' ? 'Yes' : 'No' })
-		} else if (response.startsWith('CFG=')) {
-			this.setVariableValues({ configNumber: response.split('=')[1] })
 		} else if (response.startsWith('BOU=')) {
 			this.setVariableValues({ testLoop: response.split('=')[1] })
 		} else if (response.startsWith('ALA:D1=')) {
@@ -792,6 +823,30 @@ class AETAModule extends InstanceBase {
 			}
 		}
 		this.checkFeedbacks('codecConnected')
+	}
+
+	// ERROR 51 (missing password) / ERROR 53 (invalid password).
+	// The password is re-sent at most once per connection, and never when the codec
+	// has just rejected AT#PWD itself (sending the same password again cannot succeed).
+	handleAuthError(failedCommand) {
+		if (this.authFailed) return
+
+		const passwordRejected = String(failedCommand || '').startsWith('AT#PWD')
+		if (!passwordRejected && !this.authRetried) {
+			this.authRetried = true
+			this.log('warn', 'Authentication required - re-sending password')
+			this.sendCommand(`AT#PWD=${this.config.password || ''}`, { front: true }).catch((err) => {
+				this.log('debug', `Password re-send failed: ${err.message}`)
+			})
+			return
+		}
+
+		this.authFailed = true
+		this.log('error', 'Authentication failed - check the AARC password in the module configuration')
+		this.updateStatus(InstanceStatus.AuthenticationFailure, 'Invalid or missing AARC password')
+		// Stop sending commands that would only fail with ERROR 51
+		this.stopPolling()
+		this.clearCommandQueue('Authentication failed')
 	}
 
 	updateCallState(state) {
@@ -1073,9 +1128,6 @@ class AETAModule extends InstanceBase {
 				}
 				this.setVariableValues({ audioInterfaceFormat: audioTypes[value] || `Unknown (${value})` })
 				break
-			case 'AUD':
-				this.setVariableValues({ audioStatus: value })
-				break
 			case 'VOR':
 				this.setVariableValues({ auxAudioChannel: value === '1' ? 'Enabled' : 'Disabled' })
 				break
@@ -1131,9 +1183,6 @@ class AETAModule extends InstanceBase {
 			case 'PAD3':
 				// Assuming single variable for now or need to add indexed variables if multiple pads
 				this.setVariableValues({ inputPad: value === '1' ? 'On' : 'Off' })
-				break
-			case 'JIT':
-				this.setVariableValues({ jitterBuffer: `${value} ms` })
 				break
 			case 'LEV':
 				const levels = {

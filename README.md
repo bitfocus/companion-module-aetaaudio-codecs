@@ -110,6 +110,13 @@ Utilities folder contains reference files for developers as well as a dial pad c
 
 ## Version History
 
+### 2.2.2-beta
+
+- Fixed the `setCodingBitRate` upgrade script, which left existing actions on the old bit rate indices under Companion API 2.x
+- Authentication: the password is re-sent at most once per connection; a wrong or missing password now sets an Authentication Failure status instead of retrying forever
+- Added `auto1` / `auto2` variables: automatic answering mode for codec 1 / 2 (`AT#AUTOi`, HS3 / S3 only)
+- **Breaking change:** removed the `configNumber`, `audioStatus` and `jitterBuffer` variables. Per the AARC protocol, `CFG` is an obsolete fixed answer (always `0`), and `AUD` / `JIT` are not part of the protocol, so these variables never held useful values. Update any buttons that reference them.
+
 ### 2.2.1-beta
 
 - Implemented Promise-based asynchronous command queue with `OK`/`ERROR` acknowledgment synchronization and 1500ms safety timeout
@@ -118,7 +125,8 @@ Utilities folder contains reference files for developers as well as a dial pad c
 - Added High-Pass Filter (`AT#HPF`) and Mic Routing (`AT#CHR`) actions and variables
 - Fixed `setCodingBitRate` to send integer kbps values (`AT#CHD1=<kbps>`) with automated upgrade script migration
 - Fixed SIP URI regex to preserve full caller/called IDs
-- Removed broken `loadPreset` and fictitious `monitorAudio` (`AT#VU`) actions
+- **Breaking change:** removed the `Load Preset Configuration` (`loadPreset`) and `Monitor Audio Levels` (`monitorAudio`) actions. `loadPreset` was broken and `monitorAudio` sent `AT#VU`, which the codecs do not support. Buttons that use them now show an unknown action and should be deleted. For audio levels, turn on **Enable VU Meter** in the connection settings (UDP `$BAR` levels).
+- **Breaking change:** removed the `outputLoad` and `smsMessage` variables, which were never filled in. Update any buttons that reference them.
 - Updated `dial_and_hangup` preset to default to `$(aetaaudio-codecs:keyPadInput)`
 - Aligned error code interpretation with official AARC §5.4 protocol table
 

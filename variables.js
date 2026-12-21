@@ -19,6 +19,8 @@ module.exports = {
 			proprietaryFilter: { name: 'Proprietary ISDN Filter', models: ['HS3', 'S3'] }, // AT#TFS
 			hlc: { name: 'HLC Enabling', models: ['HS3', 'S3'] }, // AT#HLC
 			autoRedial: { name: 'Auto Redial', models: ['S4', 'S5', 'S+', 'SxS'] }, // AT#RED
+			auto1: { name: 'Auto Answer Codec 1', models: ['HS3', 'S3'] }, // AT#AUTO1
+			auto2: { name: 'Auto Answer Codec 2', models: ['HS3', 'S3'] }, // AT#AUTO2
 			redialRetries: { name: 'Redial Retries', models: ['S4', 'S5', 'S+', 'SxS'] }, // AT#NBR
 			redialWaitTime: { name: 'Redial Wait Time', models: ['S4', 'S5', 'S+', 'SxS'] }, // AT#TTR
 			loopControlMode: { name: 'Loop Control Mode', models: ['S4', 'S5', 'SxS'] }, // AT#LCT
@@ -88,6 +90,25 @@ module.exports = {
 			audioLevelRxLeft: { name: 'Audio Level Rx Left' },
 			audioLevelRxRight: { name: 'Audio Level Rx Right' },
 			lastConnectedNumber: { name: 'Last Connected Number' },
+			// Dial/Location numbers (keep for compatibility)
+			number1: { name: 'Dial Number 1' }, // NUM1
+			number2: { name: 'Dial Number 2' }, // NUM2
+			number3: { name: 'Dial Number 3' }, // NUM3
+			number4: { name: 'Dial Number 4' }, // NUM4
+			number5: { name: 'Dial Number 5' }, // NUM5
+			number6: { name: 'Dial Number 6' }, // NUM6
+			number7: { name: 'Dial Number 7' }, // NUM7
+			number8: { name: 'Dial Number 8' }, // NUM8
+			location1: { name: 'Local Number 1' }, // LOC1
+			location2: { name: 'Local Number 2' }, // LOC2
+			location3: { name: 'Local Number 3' }, // LOC3
+			location4: { name: 'Local Number 4' }, // LOC4
+			location5: { name: 'Local Number 5' }, // LOC5
+			location6: { name: 'Local Number 6' }, // LOC6
+			location7: { name: 'Local Number 7' }, // LOC7
+			location8: { name: 'Local Number 8' }, // LOC8
+			// Test loop status (AT#SUP answer)
+			testLoop: { name: 'Test Loop Status' }, // BOU=
 			alarmD1: { name: 'Alarm Byte 1' },
 			alarmD2: { name: 'Alarm Byte 2' },
 			alarmD3: { name: 'Alarm Byte 3' },
@@ -123,6 +144,8 @@ module.exports = {
 			proprietaryFilter: 'Unknown',
 			hlc: 'Unknown',
 			autoRedial: 'Unknown',
+			auto1: 'Unknown',
+			auto2: 'Unknown',
 			redialRetries: 'Unknown',
 			redialWaitTime: 'Unknown',
 			loopControlMode: 'Unknown',
@@ -187,6 +210,23 @@ module.exports = {
 			audioLevelRxLeft: 'Unknown',
 			audioLevelRxRight: 'Unknown',
 			lastConnectedNumber: 'Unknown',
+			number1: 'Unknown',
+			number2: 'Unknown',
+			number3: 'Unknown',
+			number4: 'Unknown',
+			number5: 'Unknown',
+			number6: 'Unknown',
+			number7: 'Unknown',
+			number8: 'Unknown',
+			location1: 'Unknown',
+			location2: 'Unknown',
+			location3: 'Unknown',
+			location4: 'Unknown',
+			location5: 'Unknown',
+			location6: 'Unknown',
+			location7: 'Unknown',
+			location8: 'Unknown',
+			testLoop: 'Unknown',
 			alarmD1: 'Unknown',
 			alarmD2: 'Unknown',
 			alarmD3: 'Unknown',
